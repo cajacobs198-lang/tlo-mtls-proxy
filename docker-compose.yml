@@ -1,0 +1,23 @@
+services:
+  tlo-mtls-proxy:
+    build:
+      context: ./app
+      dockerfile: Dockerfile
+    container_name: tlo-mtls-proxy
+    # Published on the host's loopback only. To accept calls from other
+    # machines, put a TLS-terminating proxy in front, or set SERVER_CERT_PATH
+    # and SERVER_KEY_PATH and change this mapping deliberately.
+    ports:
+      - "127.0.0.1:3000:3000"
+    env_file:
+      - .env
+    environment:
+      HOST: 0.0.0.0
+    volumes:
+      - ./secrets:/app/secrets:ro
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped

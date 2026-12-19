@@ -1,0 +1,14 @@
+.env
+secrets/
+node_modules/
+.env.*
+!.env.example
+logs/
+*.log
+*.key
+*.crt
+*.pem
+*.p12
+*.pfx
+*.csr
+*.tar.gz
