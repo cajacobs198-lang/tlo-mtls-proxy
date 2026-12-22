@@ -1,0 +1,8 @@
+*
+!app/
+app/*
+!app/package*.json
+!app/proxy.js
+!app/test/
+app/test/*
+!app/test/mtls.test.js

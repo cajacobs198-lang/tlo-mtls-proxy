@@ -1,0 +1,6 @@
+services:
+  demo:
+    build:
+      context: .
+      dockerfile: Dockerfile.demo
+    network_mode: none
