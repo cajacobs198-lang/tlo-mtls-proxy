@@ -259,10 +259,8 @@ function callTlo(soapXml, { url, agent, timeoutMs, requestFn = https.request }) 
       if (tooLarge) {
         return finish(reject, new UpstreamError("RESPONSE_TOO_LARGE", "TLO response exceeded the size limit"));
       }
-      // A reset on a reused keep-alive socket means the server closed an idle
-      // connection before reading the request, which Node documents as safe to retry.
-      const retryable =
-        CONNECT_ERROR_CODES.has(err.code) || (err.code === "ECONNRESET" && Boolean(req?.reusedSocket));
+      // A reset can follow delivery even on a reused connection. Never replay it.
+      const retryable = CONNECT_ERROR_CODES.has(err.code);
       finish(reject, new UpstreamError("NETWORK", err.message, { code: err.code || null, retryable }));
     };
 
@@ -392,7 +390,6 @@ function createApp({ config, agent, log, requestFn = https.request }) {
         log("warn", "tlo_soap_fault", {
           requestId,
           faultCode: parsed.faultCode,
-          faultString: parsed.faultString ? parsed.faultString.slice(0, 200) : null,
         });
         return reply(502, { ok: false, error: "TLO_SOAP_FAULT", faultCode: parsed.faultCode });
       }

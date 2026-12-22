@@ -1,0 +1,59 @@
+openapi: 3.0.3
+info:
+  title: TLO proxy
+  version: 1.0.0
+paths:
+  /health:
+    get:
+      responses:
+        '200':
+          description: Process is listening
+          content:
+            text/plain:
+              schema: {type: string, example: ok}
+  /tlo/person-search:
+    post:
+      security:
+        - sharedSecret: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [firstName, lastName, ssn]
+              properties:
+                firstName: {type: string, minLength: 1, maxLength: 100}
+                lastName: {type: string, minLength: 1, maxLength: 100}
+                ssn:
+                  type: string
+                  description: Nine digits after removal of whitespace and hyphens. Retain leading zeros.
+      responses:
+        '200':
+          description: Inspect ok for upstream business errors
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, requestId]
+                properties:
+                  ok: {type: boolean}
+                  requestId: {type: string, format: uuid}
+                  data: {type: object, additionalProperties: true}
+                  transactionId: {type: string}
+                  recordsFound: {type: number, nullable: true}
+                  tloError: {type: boolean}
+                  errorCode: {type: string}
+                  errorMessage: {type: string}
+        '400': {description: Invalid input or JSON}
+        '401': {description: Missing or invalid shared secret}
+        '413': {description: Payload exceeds 10 KB}
+        '502': {description: Upstream unavailable or invalid response}
+        '504': {description: Deadline exceeded. Delivery is uncertain.}
+        '500': {description: Internal error}
+components:
+  securitySchemes:
+    sharedSecret:
+      type: apiKey
+      in: header
+      name: x-shared-secret

@@ -223,7 +223,7 @@ test("a TLO business error is passed through without retrying", async t => {
 });
 
 test("a SOAP fault returns 502 TLO_SOAP_FAULT without retrying", async t => {
-  const fault = "<soap:Fault><faultcode>soap:Client</faultcode><faultstring>Access denied</faultstring></soap:Fault>";
+  const fault = "<soap:Fault><faultcode>soap:Client</faultcode><faultstring>Private fault detail</faultstring></soap:Fault>";
   const tlo = await mockTlo((req, body, res) => { res.statusCode = 500; res.end(ENVELOPE(fault)); });
   const proxy = await startProxy({ tloUrl: tlo.url });
   t.after(async () => { await proxy.close(); await tlo.close(); });
@@ -233,6 +233,7 @@ test("a SOAP fault returns 502 TLO_SOAP_FAULT without retrying", async t => {
   const json = await res.json();
   assert.equal(json.error, "TLO_SOAP_FAULT");
   assert.equal(json.faultCode, "soap:Client");
+  assert.ok(!JSON.stringify(proxy.logs).includes("Private fault detail"));
   assert.equal(tlo.requests.length, 1);
 });
 
@@ -314,4 +315,23 @@ test("TLO that stays unreachable returns 502 after the configured attempts", asy
   assert.equal(res.status, 502);
   assert.equal((await res.json()).error, "TLO_UNAVAILABLE");
   assert.equal(proxy.logs.filter(l => l.msg === "tlo_call_failed").length, 3);
+});
+
+test("a reset on a reused socket never replays a delivered lookup", async t => {
+  const agent = new http.Agent({keepAlive: true});
+  const tlo = await mockTlo((req, body, res) => {
+    if (tlo.requests.length === 1) res.end(ENVELOPE(RESULT()));
+    else req.socket.destroy();
+  });
+  let reused = false;
+  const proxy = await startProxy({ tloUrl: tlo.url, requestFn(url, options, done) {
+    const req = http.request(url, { ...options, agent }, done);
+    req.once("socket", () => { reused = req.reusedSocket; });
+    return req;
+  }});
+  t.after(async () => { agent.destroy(); await proxy.close(); await tlo.close(); });
+  assert.equal((await search(proxy.base)).status, 200);
+  assert.equal((await search(proxy.base)).status, 502);
+  assert.equal(reused, true);
+  assert.equal(tlo.requests.length, 2);
 });

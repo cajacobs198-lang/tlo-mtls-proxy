@@ -1,5 +1,38 @@
 # TLO mTLS Proxy
 
+## Run a local mutual TLS exchange
+
+`docker compose -f compose.demo.yml run --build --rm demo` runs the proxy and a fictional SOAP service on loopback with external networking disabled at runtime. The test creates a temporary CA, confirms the service refuses a connection without a client certificate, then sends four concurrent requests through the proxy. The test deletes its keys on exit. No vendor credentials are used.
+
+[OpenAPI contract](openapi.yaml)
+
+```mermaid
+sequenceDiagram
+  participant C as Client
+  participant P as Proxy
+  participant S as SOAP service
+  C->>P: JSON and shared secret
+  P->>P: Validate fields and escape XML
+  P->>S: SOAP over mutual TLS
+  alt Connection refused before delivery
+    P->>S: Retry within the attempt limit
+  else Deadline or connection reset
+    P-->>C: Return error without replay
+  else SOAP response
+    S-->>P: Result or fault
+    P-->>C: JSON with request ID
+  end
+```
+
+| Observation | Decision | Reason |
+| --- | --- | --- |
+| DNS failure or refused connection | Retry with backoff | Connection never established |
+| Reset on a reused socket | Stop | Delivery uncertain |
+| Timeout | Stop | The upstream may have billed the request |
+| SOAP fault or malformed reply | Stop | The service already responded |
+
+For a local timing run, install dependencies with `npm ci` in `app/`, then run `PROXY_BENCH=1 node --test test/mtls.test.js` with OpenSSL installed. A Linux Node 24 run completed 100 fictional requests in 454 ms with p95 of 33.8 ms across 25 batches of four. This includes the first handshake and excludes certificate generation. External network latency and vendor processing are absent.
+
 **Portfolio project | Node.js · Express · Docker · REST · SOAP · mTLS**
 
 A rebuild that demonstrates how I connect JSON-based automation workflows to a legacy SOAP API that requires mutual TLS. It's a containerized API gateway between a JSON client and TransUnion's TLO PersonSearch SOAP service. It centralizes protocol translation, client-certificate authentication, response parsing, and request diagnostics in one deployable service.
@@ -8,7 +41,7 @@ A rebuild that demonstrates how I connect JSON-based automation workflows to a l
 
 - **API integration**: Translates REST/JSON requests into SOAP XML and converts upstream responses into structured JSON. Validates and normalizes input (names, a 9-digit SSN) and escapes every value before building XML.
 - **Authentication**: Requires a shared-secret header, compared in constant time, and fails closed: the service won't start without a secret of at least 32 characters, and a request without the header is always rejected. Authenticates to TLO with a client certificate, private key and API credentials.
-- **Reliability**: One overall deadline per upstream call, so a hung or slow connection is aborted. Retries only when the request provably never reached TLO (connection refused, DNS failure, a reset on a reused keep-alive socket), so a retry can't cause a second billable search.
+- **Reliability**: One overall deadline per upstream call, so a hung or slow connection is aborted. Retries only when the request provably never reached TLO (connection refused, DNS failure, unreachable host), so a retry can't cause a second billable search.
 - **Parsing**: Namespace-tolerant SOAP parsing (any prefix or a default namespace), SOAP 1.1 and 1.2 faults, and a size limit on responses.
 - **Privacy in logs**: Structured JSON logs with a request ID, outcome, upstream status and transaction ID. Names, SSNs, credentials and raw TLO responses are never logged or echoed back to the caller.
 - **Deployment**: Docker Compose with a non-root, read-only container, dropped capabilities, read-only certificate mounts, and a port published on loopback only.
