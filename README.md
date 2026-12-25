@@ -1,8 +1,25 @@
 # TLO mTLS Proxy
 
+**When is it safe to retry a billable lookup?** A sales workflow sends a request and gets no answer. The provider may have completed the search and charged for it before the connection dropped. Retrying every timeout can turn one request into two charges.
+
+I built this Node.js gateway to connect JSON clients to TransUnion’s TLO PersonSearch SOAP service over mutual TLS. This public rebuild uses a fictional service for its tests. The proxy decides whether to retry based on what it knows about delivery.
+
+| Observation | Decision | Reason |
+| --- | --- | --- |
+| DNS failure or refused connection | Retry with backoff | Connection never established |
+| Reset on a reused socket | Stop | Delivery uncertain |
+| Timeout | Stop | The upstream may have billed the request |
+| SOAP fault or malformed reply | Stop | The service already responded |
+
+The [integration tests](app/test/proxy.test.js#L257-L339) count requests received by the upstream service. A refused connection followed by a successful retry reaches the service once. In the timeout test, the service receives the request once and never responds.
+
 ## Run a local mutual TLS exchange
 
-`docker compose -f compose.demo.yml run --build --rm demo` runs the proxy and a fictional SOAP service on loopback with external networking disabled at runtime. The test creates a temporary CA, confirms the service refuses a connection without a client certificate, then sends four concurrent requests through the proxy. The test deletes its keys on exit. No vendor credentials are used.
+```sh
+docker compose -f compose.demo.yml run --build --rm demo
+```
+
+The proxy and fictional service run on loopback with external networking disabled at runtime. The test creates a temporary certificate authority, checks that a connection without a client certificate fails, then sends four concurrent requests through the proxy. It deletes the keys on exit. No vendor credentials are required.
 
 [OpenAPI contract](openapi.yaml)
 
@@ -24,18 +41,7 @@ sequenceDiagram
   end
 ```
 
-| Observation | Decision | Reason |
-| --- | --- | --- |
-| DNS failure or refused connection | Retry with backoff | Connection never established |
-| Reset on a reused socket | Stop | Delivery uncertain |
-| Timeout | Stop | The upstream may have billed the request |
-| SOAP fault or malformed reply | Stop | The service already responded |
-
 For a local timing run, install dependencies with `npm ci` in `app/`, then run `PROXY_BENCH=1 node --test test/mtls.test.js` with OpenSSL installed. A Linux Node 24 run completed 100 fictional requests in 454 ms with p95 of 33.8 ms across 25 batches of four. This includes the first handshake and excludes certificate generation. External network latency and vendor processing are absent.
-
-**Portfolio project | Node.js · Express · Docker · REST · SOAP · mTLS**
-
-A rebuild that demonstrates how I connect JSON-based automation workflows to a legacy SOAP API that requires mutual TLS. It's a containerized API gateway between a JSON client and TransUnion's TLO PersonSearch SOAP service. It centralizes protocol translation, client-certificate authentication, response parsing, and request diagnostics in one deployable service.
 
 ## Engineering highlights
 
